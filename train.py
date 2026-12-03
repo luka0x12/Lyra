@@ -38,6 +38,7 @@ except Exception:
 
 from data import Tokenizer
 from model import GPT, GPTConfig, PRESETS, generate
+from pinned import PinnedSlots
 
 RESET = "\033[0m"; BOLD = "\033[1m"
 def fg(n): return f"\033[38;5;{n}m"
@@ -162,25 +163,24 @@ class Dashboard:
 
 
 class WindowSource:
-    """Random windows over a memmap, into reused pinned + device buffers.
-    Reuse is safe: the next H2D copy is enqueued after the previous backward."""
+    """Random windows over a memmap. Device buffers are reused (the next H2D copy
+    is enqueued after the previous backward); host buffers rotate (PinnedSlots)."""
     def __init__(self, ids_path, mask_path, block, batch, device):
         self.ids = np.memmap(ids_path, dtype=np.int32, mode="r")
         self.mask = (np.memmap(mask_path, dtype=np.int32, mode="r")
                      if mask_path and os.path.exists(mask_path) else None)
         self.n, self.bs = len(self.ids), block
+        self.batch = batch
         assert self.n > block + 2, f"{ids_path} too small"
         self._offs = np.arange(block, dtype=np.int64)
-        self._hx = torch.empty((batch, block), dtype=torch.long).pin_memory()
-        self._hy = torch.empty_like(self._hx).pin_memory()
+        self._host = PinnedSlots(2 if self.mask is None else 3, (batch, block))
         self._dx = torch.empty((batch, block), dtype=torch.long, device=device)
         self._dy = torch.empty_like(self._dx)
         if self.mask is not None:
-            self._hm = torch.empty_like(self._hx).pin_memory()
             self._dm = torch.empty_like(self._dx)
 
     def get_batch(self):
-        b = self._hx.shape[0]
+        b = self.batch
         starts = np.random.randint(0, self.n - self.bs - 1, size=(b, 1), dtype=np.int64)
         return self.batch_at(starts)
 
@@ -188,7 +188,7 @@ class WindowSource:
         """Window starts for n_batches batches, drawn once from a private RNG so
         every evaluation scores the same text and the training stream is untouched."""
         rng = np.random.RandomState(seed)
-        b = self._hx.shape[0]
+        b = self.batch
         return [rng.randint(0, self.n - self.bs - 1, size=(b, 1)).astype(np.int64)
                 for _ in range(n_batches)]
 
@@ -196,15 +196,16 @@ class WindowSource:
         idx = starts + self._offs
         # zero-copy gather: write directly into the pinned memory's numpy view
         # instead of allocating an intermediate torch tensor via from_numpy
-        np.copyto(self._hx.numpy(), self.ids[idx])
-        np.copyto(self._hy.numpy(), self.ids[idx + 1])
-        self._dx.copy_(self._hx, non_blocking=True)
-        self._dy.copy_(self._hy, non_blocking=True)
-        if self.mask is None:
-            return self._dx, self._dy, None
-        np.copyto(self._hm.numpy(), self.mask[idx + 1])
-        self._dm.copy_(self._hm, non_blocking=True)
-        return self._dx, self._dy, self._dm
+        bufs = self._host.acquire()
+        np.copyto(bufs[0].numpy(), self.ids[idx])
+        np.copyto(bufs[1].numpy(), self.ids[idx + 1])
+        self._dx.copy_(bufs[0], non_blocking=True)
+        self._dy.copy_(bufs[1], non_blocking=True)
+        if self.mask is not None:
+            np.copyto(bufs[2].numpy(), self.mask[idx + 1])
+            self._dm.copy_(bufs[2], non_blocking=True)
+        self._host.copied()
+        return self._dx, self._dy, (self._dm if self.mask is not None else None)
 
 
 def ce_loss(logits, targets, mask):
