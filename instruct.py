@@ -39,6 +39,7 @@ torch.backends.cuda.enable_math_sdp(False)
 
 from data import Tokenizer, SPECIAL_TOKENS
 from model import GPT, GPTConfig
+from pinned import PinnedSlots
 
 RESET = "\033[0m"; BOLD = "\033[1m"
 def fg(n): return f"\033[38;5;{n}m"
@@ -184,7 +185,9 @@ class SftSet:
 class BatchBuilder:
     """One example per row, right-padded. Buffers cached per (rows, width) so
     every tensor handed to the model is contiguous. A strided slice of one big
-    buffer makes inductor insert copies and multiply its stride guards."""
+    buffer makes inductor insert copies and multiply its stride guards. Host
+    buffers rotate (PinnedSlots) so a batch is never overwritten before the GPU
+    has copied it."""
     def __init__(self, dataset, device):
         self.ds = dataset
         self.device = device
@@ -193,14 +196,15 @@ class BatchBuilder:
     def _buf(self, b, width):
         key = (b, width)
         if key not in self.cache:
-            h = [torch.zeros((b, width), dtype=torch.long).pin_memory() for _ in range(3)]
+            h = PinnedSlots(3, (b, width))
             d = [torch.zeros((b, width), dtype=torch.long, device=self.device) for _ in range(3)]
             self.cache[key] = (h, d)
         return self.cache[key]
 
     def build(self, rows, width):
         b = len(rows)
-        (hx, hy, hm), (dx, dy, dm) = self._buf(b, width)
+        host, (dx, dy, dm) = self._buf(b, width)
+        hx, hy, hm = host.acquire()
         hx.zero_(); hy.zero_(); hm.zero_()
         hxn, hyn, hmn = hx.numpy(), hy.numpy(), hm.numpy()
         for j, i in enumerate(rows):
@@ -213,6 +217,7 @@ class BatchBuilder:
         dx.copy_(hx, non_blocking=True)
         dy.copy_(hy, non_blocking=True)
         dm.copy_(hm, non_blocking=True)
+        host.copied()
         return dx, dy, dm
 
 
