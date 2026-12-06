@@ -339,6 +339,7 @@ def main():
                     print(ink(RED, str(exc)))
             elif cmd == "retry" and last_user:
                 line = last_user
+                history = history[:-2]
             elif cmd == "save" and len(parts) >= 2:
                 Path(parts[1]).write_text(json.dumps(history, indent=2), encoding="utf-8")
                 print(ink(DIM, f"wrote {parts[1]}"))
