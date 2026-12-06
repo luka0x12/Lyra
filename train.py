@@ -36,6 +36,7 @@ try:
 except Exception:
     _dynamo = None
 
+from checkpoint import TrainingInterrupt
 from data import Tokenizer
 from model import GPT, GPTConfig, PRESETS, generate
 
@@ -431,15 +432,8 @@ def main():
         torch.save({"model": raw_model(model).state_dict(), "optimizer": opt.state_dict(),
                     "step": step, "best_val": best, "cfg": asdict(cfg)}, path)
 
-    def interrupt(sig, frm):
-        try:
-            save(f"{args.ckpt_dir}/interrupt.pt")
-        except Exception:
-            pass
-        dash.close()
-        print(f"\n[train] interrupted at step {step}; saved interrupt.pt")
-        sys.exit(130)
-    signal.signal(signal.SIGINT, interrupt)
+    interrupt = TrainingInterrupt()
+    signal.signal(signal.SIGINT, interrupt.request)
 
     @torch.no_grad()
     def evaluate():
@@ -482,6 +476,7 @@ def main():
 
     try:
         while step < max_steps:
+            interrupt.stop_if_requested(save, last_path, step)
             for _ in range(args.accum_steps):
                 x, y, m = train_src.get_batch()
                 with amp:
@@ -497,6 +492,7 @@ def main():
             opt.step()
             opt.zero_grad(set_to_none=True)
             step += 1
+            interrupt.stop_if_requested(save, last_path, step)
             nwin += 1
 
             if nwin >= args.log_every or step == max_steps:
@@ -538,6 +534,7 @@ def main():
     finally:
         dash.close()
 
+    interrupt.stop_if_requested(save, last_path, step)
     save(f"{args.ckpt_dir}/final.pt")
     print(f"\n[train] done. steps={step} best val={best:.4f} -> {ckpt_path}")
     print(f"[sample] {args.sample_prompt}{sample()}")
