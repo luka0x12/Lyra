@@ -63,10 +63,14 @@ def main():
     p.add_argument("--temp", type=float, default=0.6)
     p.add_argument("--topk", type=int, default=40)
     p.add_argument("--rep-penalty", type=float, default=1.15)
+    p.add_argument("--prompt", action="append", help="a prompt of your own; repeat it for more (default: the nine built in)")
+    p.add_argument("--seed", type=int, default=1337, help="the same seed gives the same continuations")
     args = p.parse_args()
+    prompts = args.prompt or PROMPTS
+    torch.manual_seed(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    print(f"[pretrain_test] device={device}")
+    print(f"[pretrain_test] device={device} seed={args.seed} prompts={len(prompts)}")
     
     model, tok, cfg = load_model(args.model_dir, device)
     print(f"[pretrain_test] loaded {args.model_dir} (vocab={cfg.vocab_size})")
@@ -74,7 +78,7 @@ def main():
     amp = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if device.type == "cuda" else torch.autocast(device_type="cpu", enabled=False)
     t0 = time.time()
 
-    for i, prompt in enumerate(PROMPTS, 1):
+    for i, prompt in enumerate(prompts, 1):
         ids = tok.encode(prompt)
         idx = torch.tensor([ids], dtype=torch.long, device=device)
         out_ids = []
@@ -103,11 +107,11 @@ def main():
                 idx = torch.cat([idx, nxt.view(1, 1)], dim=1)
 
         continuation = tok.decode(out_ids).strip()
-        print(f"\n[{i}/{len(PROMPTS)}] PROMPT: {prompt}")
+        print(f"\n[{i}/{len(prompts)}] PROMPT: {prompt}")
         print(f"       CONTINUATION: {continuation if continuation else '(empty)'}")
 
     dt = time.time() - t0
-    print(f"\n[pretrain_test] done: {len(PROMPTS)} prompts in {dt:.1f}s ({dt / len(PROMPTS):.1f}s/prompt)")
+    print(f"\n[pretrain_test] done: {len(prompts)} prompts in {dt:.1f}s ({dt / len(prompts):.1f}s/prompt)")
 
 if __name__ == "__main__":
     main()
