@@ -40,19 +40,15 @@ Lyra/
 
 ## Running Locally
 
-You do not need to train this from scratch to use it. Download the instruct weights from Hugging Face and run the chat interface.
+You do not need to train this from scratch to use it. Run the following from the root of this GitHub checkout. Download the [instruct release](https://huggingface.co/luka0x12/Lyra-326M-Instruct) into a separate directory containing `config.json`, `model.safetensors` and `tok.model`.
 
 ```bash
-# Clone the repository
 git clone https://huggingface.co/luka0x12/Lyra-326M-Instruct
-cd Lyra-326M-Instruct
-
-# Install dependencies
-pip install torch sentencepiece safetensors numpy
-
-# Start chatting
-python chat.py
+python -m pip install -r requirements.txt
+python chat.py --model ./Lyra-326M-Instruct
 ```
+
+Chat smoke test (Windows, Python 3.12, CPU): PyTorch 2.16.0, SentencePiece 0.2.3, safetensors 0.8.0 and NumPy 2.5.5. These are tested versions, not minimum requirements. Streaming the pretraining corpus with `data.py` also requires `datasets` and `tqdm`.
 
 ## The Failure Ledger
 
