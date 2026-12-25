@@ -128,15 +128,6 @@ class BinWriter:
             self.f_mask.close()
 
 
-def open_stream(src, skip):
-    from datasets import load_dataset
-
-    ds = load_dataset(src["repo"], name=src["config"], split="train", streaming=True)
-    if skip:
-        ds = ds.skip(skip)
-    return iter(ds)
-
-
 def train_tokenizer(corpus_path, out_dir, vocab_size):
     prefix = str(Path(out_dir) / "tok")
     spm.SentencePieceTrainer.train(
@@ -169,8 +160,6 @@ def save_state(path, state):
 
 
 def main():
-    from tqdm import tqdm
-
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="datasets")
     ap.add_argument("--vocab-size", type=int, default=16384)
@@ -180,6 +169,15 @@ def main():
     ap.add_argument("--fresh", action="store_true", help="ignore saved progress")
     ap.add_argument("--force", action="store_true", help="allow overwriting existing binaries")
     args = ap.parse_args()
+
+    from datasets import load_dataset
+    from tqdm import tqdm
+
+    def open_stream(src, skip):
+        ds = load_dataset(src["repo"], name=src["config"], split="train", streaming=True)
+        if skip:
+            ds = ds.skip(skip)
+        return iter(ds)
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
