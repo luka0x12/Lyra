@@ -1,0 +1,5 @@
+# Local chat (inference only)
+torch
+sentencepiece
+safetensors
+numpy

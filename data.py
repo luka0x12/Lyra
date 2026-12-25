@@ -18,8 +18,6 @@ from pathlib import Path
 
 import numpy as np
 import sentencepiece as spm
-from datasets import load_dataset
-from tqdm import tqdm
 
 SPECIAL_TOKENS = {
     "<unk>": 0,
@@ -131,6 +129,8 @@ class BinWriter:
 
 
 def open_stream(src, skip):
+    from datasets import load_dataset
+
     ds = load_dataset(src["repo"], name=src["config"], split="train", streaming=True)
     if skip:
         ds = ds.skip(skip)
@@ -169,6 +169,8 @@ def save_state(path, state):
 
 
 def main():
+    from tqdm import tqdm
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="datasets")
     ap.add_argument("--vocab-size", type=int, default=16384)
