@@ -99,7 +99,12 @@ def clean(s):
 
 
 def turns_from(row, schema):
-    """Return [(role, text)] or None. Role is 'user' or 'assistant'."""
+    """Return [(role, text)] or None.
+
+    Roles are 'system', 'user' or 'assistant'. System turns are kept here so
+    apply_system() can fold or drop them per source; dropping them in this
+    function would silently lose the instruction the reply was written under.
+    """
     g = lambda *keys: next((row[k] for k in keys if k in row and row[k]), None)
 
     if schema in ("messages", "auto"):
@@ -115,7 +120,7 @@ def turns_from(row, schema):
                     role = "user"
                 elif role in ("gpt", "assistant", "bot"):
                     role = "assistant"
-                if role in ("user", "assistant") and clean(text):
+                if role in ("system", "user", "assistant") and clean(text):
                     out.append((role, clean(text)))
             if out:
                 return out
